@@ -10,7 +10,7 @@ def generate_launch_description():
     nav_dir = get_package_share_directory('cube_navigation')
     nav2_dir = get_package_share_directory('nav2_bringup')
 
-    map_file = os.path.join(nav_dir, 'maps', 'arena.yaml')
+    map_file = os.path.join(nav_dir, 'maps', 'arena_v2.yaml')
     nav2_params = os.path.join(nav_dir, 'config', 'nav2_params.yaml')
 
     nav2 = IncludeLaunchDescription(
