@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
 		'odom_printer = cube_mission.odom_printer:main',
+                'drive_1m = cube_mission.drive_1m:main',
         ],
     },
 )
