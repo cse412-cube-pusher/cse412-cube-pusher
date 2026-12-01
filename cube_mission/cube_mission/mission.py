@@ -1,0 +1,268 @@
+import math
+import threading
+import time
+
+import rclpy
+from rclpy.node import Node
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.signals import SignalHandlerOptions
+from rclpy.time import Time
+from geometry_msgs.msg import PoseStamped, Twist
+from vision_msgs.msg import Detection2DArray
+from tf2_ros import Buffer, TransformListener
+from nav2_simple_commander.robot_navigator import BasicNavigator, TaskResult
+
+
+FX = 381.0
+CX = 320.0
+KUP_ONU = 0.23
+BASLANGIC = (-2.4, -1.4, 0.0)
+
+GOREVLER = [
+    {
+        'renk': 'green',
+        'kup': (-1.6, 0.0),
+        'bekleme': (-2.25, 0.0, 0.0),
+        'itme_yolu': [(0.90, -0.06), (2.35, 0.0)],
+    },
+]
+
+
+def aci_duzelt(aci):
+    return math.atan2(math.sin(aci), math.cos(aci))
+
+
+def sinirla(deger, en_buyuk):
+    return max(-en_buyuk, min(en_buyuk, deger))
+
+
+def poz_olustur(nav, x, y, yaw_derece):
+    poz = PoseStamped()
+    poz.header.frame_id = 'map'
+    poz.header.stamp = nav.get_clock().now().to_msg()
+    poz.pose.position.x = x
+    poz.pose.position.y = y
+    yaw = math.radians(yaw_derece)
+    poz.pose.orientation.z = math.sin(yaw / 2.0)
+    poz.pose.orientation.w = math.cos(yaw / 2.0)
+    return poz
+
+
+class Gorev(Node):
+
+    def __init__(self):
+        super().__init__('mission')
+        self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        self.create_subscription(
+            Detection2DArray, '/cube_detections', self.algilama_callback, 10)
+        self.tf_buffer = Buffer()
+        self.tf_listener = TransformListener(self.tf_buffer, self)
+        self.gorulen = {}
+
+    def algilama_callback(self, msg):
+        for det in msg.detections:
+            self.gorulen[det.id] = (det.bbox.center.position.x, time.monotonic())
+
+    def kup_acisi(self, renk):
+        if renk not in self.gorulen:
+            return None
+        u, zaman = self.gorulen[renk]
+        if time.monotonic() - zaman > 0.5:
+            return None
+        return -math.atan((u - CX) / FX)
+
+    def konum(self):
+        try:
+            t = self.tf_buffer.lookup_transform('map', 'base_link', Time())
+        except Exception:
+            return None
+        x = t.transform.translation.x
+        y = t.transform.translation.y
+        q = t.transform.rotation
+        yaw = aci_duzelt(2.0 * math.atan2(q.z, q.w))
+        return x, y, yaw
+
+    def hiz_gonder(self, ileri, donme):
+        komut = Twist()
+        komut.linear.x = float(ileri)
+        komut.angular.z = float(donme)
+        self.cmd_pub.publish(komut)
+
+    def dur(self):
+        self.hiz_gonder(0.0, 0.0)
+
+    def hizala(self, renk, zaman_asimi=40.0):
+        self.get_logger().info(f'DURUM: HIZALA ({renk})')
+        baslangic = time.monotonic()
+        iyi_sayac = 0
+        while time.monotonic() - baslangic < zaman_asimi:
+            aci = self.kup_acisi(renk)
+            if aci is None:
+                iyi_sayac = 0
+                self.hiz_gonder(0.0, 0.15)
+            elif abs(aci) < math.radians(1.5):
+                self.dur()
+                iyi_sayac += 1
+                if iyi_sayac >= 5:
+                    self.get_logger().info(
+                        f'Hizalandi, aci={math.degrees(aci):+.1f} derece')
+                    return True
+            else:
+                iyi_sayac = 0
+                donme = sinirla(1.0 * aci, 0.3)
+                if abs(donme) < 0.05:
+                    donme = math.copysign(0.05, donme)
+                self.hiz_gonder(0.0, donme)
+            time.sleep(0.05)
+        self.dur()
+        self.get_logger().error('HIZALA zaman asimi!')
+        return False
+
+    def yaklas(self, gorev, zaman_asimi=60.0):
+        self.get_logger().info('DURUM: YAKLAS')
+        kx, ky = gorev['kup']
+        baslangic = time.monotonic()
+        while time.monotonic() - baslangic < zaman_asimi:
+            poz = self.konum()
+            if poz is None:
+                time.sleep(0.05)
+                continue
+            x, y, _ = poz
+            mesafe = math.hypot(kx - x, ky - y)
+            if mesafe <= KUP_ONU + 0.02:
+                self.dur()
+                self.get_logger().info(f'Kup U iticinin icinde (mesafe {mesafe:.2f} m)')
+                return True
+            aci = self.kup_acisi(gorev['renk'])
+            donme = 0.0 if aci is None else sinirla(1.0 * aci, 0.2)
+            self.hiz_gonder(0.08, donme)
+            time.sleep(0.05)
+        self.dur()
+        self.get_logger().error('YAKLAS zaman asimi!')
+        return False
+
+    def it(self, gorev, zaman_asimi=150.0):
+        self.get_logger().info('DURUM: IT')
+        yol = gorev['itme_yolu']
+        sira = 0
+        baslangic = time.monotonic()
+        while time.monotonic() - baslangic < zaman_asimi:
+            poz = self.konum()
+            if poz is None:
+                time.sleep(0.05)
+                continue
+            x, y, yaw = poz
+            px = x + KUP_ONU * math.cos(yaw)
+            py = y + KUP_ONU * math.sin(yaw)
+
+            hx, hy = yol[sira]
+            dx = hx - px
+            dy = hy - py
+            mesafe = math.hypot(dx, dy)
+            ileri_bilesen = dx * math.cos(yaw) + dy * math.sin(yaw)
+
+            if mesafe < 0.04 or ileri_bilesen < 0.0:
+                sira += 1
+                if sira == len(yol):
+                    self.dur()
+                    self.get_logger().info(f'Kup teslim edildi: ({px:.2f}, {py:.2f})')
+                    return True
+                self.get_logger().info(f'Ara nokta gecildi, sonraki: {yol[sira]}')
+                continue
+
+            yon_hatasi = aci_duzelt(math.atan2(dy, dx) - yaw)
+            hiz = 0.15
+            if sira == len(yol) - 1:
+                hiz = max(0.05, min(0.15, 0.8 * mesafe))
+            donme = sinirla(1.5 * yon_hatasi, 0.4)
+            self.hiz_gonder(hiz, donme)
+            self.get_logger().info(
+                f'kup=({px:.2f}, {py:.2f})  hedef=({hx:.2f}, {hy:.2f})  kalan={mesafe:.2f} m',
+                throttle_duration_sec=1.0)
+            time.sleep(0.05)
+        self.dur()
+        self.get_logger().error('IT zaman asimi!')
+        return False
+
+    def geri_cekil(self, mesafe=0.4, zaman_asimi=30.0):
+        self.get_logger().info('DURUM: GERI CEKIL')
+        bas = None
+        baslangic = time.monotonic()
+        while time.monotonic() - baslangic < zaman_asimi:
+            poz = self.konum()
+            if poz is None:
+                time.sleep(0.05)
+                continue
+            if bas is None:
+                bas = poz
+            gidilen = math.hypot(poz[0] - bas[0], poz[1] - bas[1])
+            if gidilen >= mesafe:
+                self.dur()
+                return True
+            self.hiz_gonder(-0.12, 0.0)
+            time.sleep(0.05)
+        self.dur()
+        return False
+
+
+def gorevi_yap(nav, dugum, gorev):
+    renk = gorev['renk']
+    dugum.get_logger().info(f'========== {renk} kup basliyor ==========')
+
+    dugum.get_logger().info('DURUM: GIT (Nav2)')
+    x, y, yaw = gorev['bekleme']
+    nav.goToPose(poz_olustur(nav, x, y, yaw))
+    while not nav.isTaskComplete():
+        pass
+    if nav.getResult() != TaskResult.SUCCEEDED:
+        dugum.get_logger().error('Nav2 bekleme noktasina gidemedi!')
+        return False
+
+    if not dugum.hizala(renk):
+        return False
+    if not dugum.yaklas(gorev):
+        return False
+    if not dugum.it(gorev):
+        return False
+    dugum.geri_cekil()
+    return True
+
+
+def main(args=None):
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+
+    dugum = Gorev()
+    yurutucu = SingleThreadedExecutor()
+    yurutucu.add_node(dugum)
+    threading.Thread(target=yurutucu.spin, daemon=True).start()
+
+    nav = BasicNavigator()
+
+    try:
+        dugum.get_logger().info('DURUM: BASLAT')
+        nav.setInitialPose(poz_olustur(nav, *BASLANGIC))
+        nav.waitUntilNav2Active()
+
+        sure_bas = dugum.get_clock().now()
+        for gorev in GOREVLER:
+            if gorevi_yap(nav, dugum, gorev):
+                dugum.get_logger().info(f'{gorev["renk"]} kup TAMAM')
+            else:
+                dugum.get_logger().error(f'{gorev["renk"]} kup BASARISIZ')
+
+        sure = (dugum.get_clock().now() - sure_bas).nanoseconds / 1e9
+        dugum.get_logger().info(f'DURUM: BITIS. Sim. suresi: {sure:.1f} s')
+    except KeyboardInterrupt:
+        dugum.get_logger().warn('Ctrl+C: gorev durduruluyor')
+        nav.cancelTask()
+
+    dugum.dur()
+    time.sleep(0.2)
+    yurutucu.shutdown()
+    dugum.destroy_node()
+    nav.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

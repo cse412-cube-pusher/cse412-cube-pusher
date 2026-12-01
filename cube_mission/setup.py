@@ -28,6 +28,7 @@ setup(
                 'drive_1m = cube_mission.drive_1m:main',
 		'cube_detector = cube_mission.cube_detector:main',
                 'nav_test = cube_mission.nav_test:main',
+                'mission = cube_mission.mission:main',
         ],
     },
 )
