@@ -22,8 +22,25 @@ GOREVLER = [
     {
         'renk': 'green',
         'kup': (-1.6, 0.0),
+        'gecis': [],
         'bekleme': (-2.25, 0.0, 0.0),
         'itme_yolu': [(0.90, -0.06), (2.35, 0.0)],
+    },
+    {
+        'renk': 'red',
+        'kup': (-1.6, 1.2),
+        'gecis': [(0.9, -0.4), (-0.35, 0.0), (-2.25, 0.45)],
+        'bekleme': (-2.25, 1.2, 0.0),
+        'itme_yolu': [(-1.0, 0.85), (-0.65, 0.05), (0.9, -0.3),
+                      (1.6, -0.2), (2.35, 1.2)],
+    },
+    {
+        'renk': 'blue',
+        'kup': (-1.6, -1.2),
+        'gecis': [(0.9, -0.4), (-0.35, -0.1), (-2.25, -0.5)],
+        'bekleme': (-2.25, -1.2, 0.0),
+        'itme_yolu': [(-1.0, -0.85), (-0.65, 0.0), (0.9, -0.4),
+                      (1.6, -0.6), (2.35, -1.2)],
     },
 ]
 
@@ -205,13 +222,31 @@ class Gorev(Node):
         return False
 
 
+def gecis_pozlari(nav, gorev):
+    noktalar = gorev['gecis']
+    bx, by, byaw = gorev['bekleme']
+    pozlar = []
+    for i, (gx, gy) in enumerate(noktalar):
+        if i + 1 < len(noktalar):
+            sx, sy = noktalar[i + 1]
+        else:
+            sx, sy = bx, by
+        yon = math.degrees(math.atan2(sy - gy, sx - gx))
+        pozlar.append(poz_olustur(nav, gx, gy, yon))
+    pozlar.append(poz_olustur(nav, bx, by, byaw))
+    return pozlar
+
+
 def gorevi_yap(nav, dugum, gorev):
     renk = gorev['renk']
     dugum.get_logger().info(f'========== {renk} kup basliyor ==========')
 
     dugum.get_logger().info('DURUM: GIT (Nav2)')
-    x, y, yaw = gorev['bekleme']
-    nav.goToPose(poz_olustur(nav, x, y, yaw))
+    pozlar = gecis_pozlari(nav, gorev)
+    if len(pozlar) == 1:
+        nav.goToPose(pozlar[0])
+    else:
+        nav.goThroughPoses(pozlar)
     while not nav.isTaskComplete():
         pass
     if nav.getResult() != TaskResult.SUCCEEDED:
@@ -249,6 +284,8 @@ def main(args=None):
                 dugum.get_logger().info(f'{gorev["renk"]} kup TAMAM')
             else:
                 dugum.get_logger().error(f'{gorev["renk"]} kup BASARISIZ')
+            gecen = (dugum.get_clock().now() - sure_bas).nanoseconds / 1e9
+            dugum.get_logger().info(f'Gecen sim. suresi: {gecen:.1f} s')
 
         sure = (dugum.get_clock().now() - sure_bas).nanoseconds / 1e9
         dugum.get_logger().info(f'DURUM: BITIS. Sim. suresi: {sure:.1f} s')
