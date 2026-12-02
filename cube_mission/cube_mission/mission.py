@@ -206,7 +206,7 @@ class Gorev(Node):
             mesafe = math.hypot(dx, dy)
             ileri_bilesen = dx * math.cos(yaw) + dy * math.sin(yaw)
 
-            if mesafe < 0.04 or ileri_bilesen < 0.0:
+            if mesafe < 0.04 or (ileri_bilesen < 0.0 and mesafe < 0.25):
                 sira += 1
                 if sira == len(yol):
                     self.dur()
