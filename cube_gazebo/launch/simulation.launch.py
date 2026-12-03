@@ -3,7 +3,8 @@ from pathlib import Path
 import xacro
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.substitutions import IfElseSubstitution, LaunchConfiguration
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -22,7 +23,14 @@ def generate_launch_description():
             str(ros_gz_dir / "launch" / "gz_sim.launch.py")
         ),
         launch_arguments={
-            "gz_args": f"-r {gazebo_dir / 'worlds' / 'arena.sdf'}",
+            "gz_args": [
+                IfElseSubstitution(
+                    LaunchConfiguration("gui"),
+                    if_value="",
+                    else_value="-s ",
+                ),
+                f"-r {gazebo_dir / 'worlds' / 'arena.sdf'}",
+            ],
             "on_exit_shutdown": "true",
         }.items(),
     )
@@ -61,5 +69,11 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument(
+            "gui",
+            default_value="true",
+            choices=["true", "false"],
+            description="Gazebo arayuzunu ac",
+        ),
         gazebo, state_publisher, bridge, spawn_robot
     ])

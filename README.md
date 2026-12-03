@@ -187,3 +187,21 @@ Nav2 footprint/padding ayarları navigasyon ekibince güncellenmelidir.
 Ortalanmış, eksenlere paralel ve arka plakaya dayanmış 0.18 m küpün
 ön yüzü yaklaşık x=0.32 m'ye uzanır. Küp taşınırken boş robot footprint'i
 yükü tamamen kapsamaz; yükün konumu ve yönü ayrıca hesaba katılmalıdır.
+
+## Gazebo arayuzu ve performans
+
+Sahne ve gunes golgeleri performans icin kapatildi.
+
+Normal baslatma (arayuz varsayilan olarak acik):
+
+    ros2 launch cube_gazebo simulation.launch.py
+
+Arayuzsuz baslatma (test ve sure olcumu icin):
+
+    ros2 launch cube_gazebo simulation.launch.py gui:=false
+
+Sunum ve video kaydinda normal mod kullanilir.
+Arayuzsuz modda simulasyon sunucusu ve sensorler calismaya devam eder.
+Bu modda /scan ve /camera/image_raw konularindan mesaj alindigi
+manuel olarak dogrulandi. Performans kazanci bilgisayara ve yuk durumuna
+baglidir.
