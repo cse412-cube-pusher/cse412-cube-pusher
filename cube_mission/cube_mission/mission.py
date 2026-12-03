@@ -351,6 +351,8 @@ def main(args=None):
         nav._waitForInitialPose()
         nav2_hazir_bekle(nav, 'bt_navigator')
         dugum.get_logger().info('Nav2 hazir')
+        while dugum.get_clock().now().nanoseconds == 0:
+            time.sleep(0.1)
 
         sure_bas = dugum.get_clock().now()
         for gorev in GOREVLER:
