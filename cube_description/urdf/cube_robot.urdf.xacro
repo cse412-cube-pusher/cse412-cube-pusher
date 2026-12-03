@@ -8,7 +8,7 @@
     <color rgba="0.08 0.08 0.08 1" />
   </material>
   <material name="pusher_orange">
-    <color rgba="1 0.5 0.05 1" />
+    <color rgba="0.35 0.35 0.35 1" />
   </material>
   <!-- Homojen kutu icin atalet hesabi -->
   <xacro:macro name="box_inertial" params="mass x y z origin_x:=0">
